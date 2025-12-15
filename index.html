@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>8-Bit Soccer Game</title>
+<style>
+body { margin:0; background:#228B22; font-family:sans-serif; text-align:center; user-select:none; }
+canvas { display:block; margin:0 auto; background:#2E8B57; }
+#menu, #gameOverMenu { position:absolute; top:50%; left:50%; transform:translate(-50%, -50%); z-index:10; }
+button { font-size:20px; padding:10px 20px; margin:10px; cursor:pointer;}
+#backBtn { position:absolute; top:10px; left:10px; font-size:18px; padding:8px 15px; cursor:pointer; display:none; }
+</style>
+</head>
+<body>
+
+<div id="menu">
+  <button id="playBtn">Play</button><br>
+  <button id="difficultyBtn">Difficulty: Easy</button>
+</div>
+<div id="gameOverMenu" style="display:none;">
+  <h1 style="color:white;">Game Over!</h1>
+  <button id="restartBtn">Restart</button>
+  <button id="menuBtn">Back to Menu</button>
+</div>
+<button id="backBtn">Menu</button>
+
+<canvas id="gameCanvas" width="800" height="600"></canvas>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+let gameState = "menu";
+let difficulty = "easy";
+let botSpeed = 3;
+let score = 0;
+
+const keys = {};
+let mouseDown = false;
+let shootCharging = false;
+
+document.addEventListener('keydown', e => keys[e.key.toLowerCase()] = true);
+document.addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
+document.addEventListener('mousedown', ()=> { mouseDown=true; shootCharging=true; });
+document.addEventListener('mouseup', ()=> { mouseDown=false; if(shootCharging){ shootBall(); shootCharging=false; }});
+
+const playBtn = document.getElementById('playBtn');
+const difficultyBtn = document.getElementById('difficultyBtn');
+const restartBtn = document.getElementById('restartBtn');
+const menuBtnGameOver = document.getElementById('menuBtn');
+const backBtn = document.getElementById('backBtn');
+
+playBtn.addEventListener('click', ()=>{
+  startGame();
+  document.getElementById('menu').style.display='none';
+  backBtn.style.display='block';
+});
+difficultyBtn.addEventListener('click', ()=>{
+  if(difficulty==="easy"){ difficulty="medium"; botSpeed=4; }
+  else if(difficulty==="medium"){ difficulty="hard"; botSpeed=5; }
+  else if(difficulty==="hard"){ difficulty="nightmare"; botSpeed=6; }
+  else{ difficulty="easy"; botSpeed=3; }
+  difficultyBtn.innerText="Difficulty: "+difficulty.charAt(0).toUpperCase()+difficulty.slice(1);
+});
+restartBtn.addEventListener('click', ()=>{
+  startGame();
+  document.getElementById('gameOverMenu').style.display='none';
+});
+menuBtnGameOver.addEventListener('click', ()=>{
+  gameState="menu";
+  document.getElementById('gameOverMenu').style.display='none';
+  document.getElementById('menu').style.display='block';
+  backBtn.style.display='none';
+});
+backBtn.addEventListener('click', ()=>{
+  gameState="menu";
+  document.getElementById('menu').style.display='block';
+  backBtn.style.display='none';
+});
+
+let player, ball, bots, goalkeeper;
+const numBots = 3;
+
+// Move cooldowns (ms)
+const elasticoCooldown = 30000; // 30s
+const lionShotCooldown = 20000; // 20s
+let lastElastico = -30000;
+let lastLionShot = -20000;
+
+function startGame(){
+  score = 0;
+  player = {x:100, y:300, w:32, h:32, color:"blue", hasBall:true, state:"idle", anim:0};
+  ball = {x:player.x+player.w/2-4, y:player.y+player.h/2-4, size:8, dx:0, dy:0, moving:false};
+  goalkeeper = {x:750, y:270, w:40, h:60, speed:4};
+  bots=[];
+  for(let i=0;i<numBots;i++){
+    bots.push({x:650, y:150+i*100, w:32, h:32, color:"red", stunned:false, stunTime:0});
+  }
+  gameState="playing";
+}
+
+function coll(a,b){
+  return a.x < b.x+b.w && a.x+a.w > b.x && a.y < b.y+b.h && a.y+a.h > b.y;
+}
+
+function shootBall(){
+  if(player.hasBall && Date.now()-lastLionShot>=lionShotCooldown){
+    ball.moving=true;
+    ball.dx=10;
+    ball.dy=0;
+    player.hasBall=false;
+    player.state='shoot';
+    lastLionShot=Date.now();
+    bots.forEach(bot=>{
+      if(coll(ball,bot)){
+        bot.stunned=true;
+        bot.stunTime=Date.now();
+      }
+    });
+  }
+}
+
+function resetAfterGoal(){
+  player.x=100; player.y=300; player.hasBall=true; player.state='idle';
+  ball.x=player.x+player.w/2-4; ball.y=player.y+player.h/2-4; ball.moving=false;
+  goalkeeper.y=270;
+  bots.forEach((bot,i)=>{ bot.x=650; bot.y=150+i*100; bot.stunned=false; });
+}
+
+function drawMoveUI(){
+  // Elastico Box
+  ctx.fillStyle="#888"; // grey background
+  ctx.fillRect(10, 50, 100, 50);
+  ctx.fillStyle="black";
+  ctx.font="16px Arial";
+  ctx.fillText("1 - Elastico", 15, 80);
+  // Cooldown overlay
+  let elapsedE = Date.now()-lastElastico;
+  if(elapsedE<elasticoCooldown){
+    let h = 50*(1-(elapsedE/elasticoCooldown));
+    ctx.fillStyle="rgba(0,0,0,0.5)";
+    ctx.fillRect(10, 50+(50-h), 100, h);
+  }
+
+  // Lion Shot Box
+  ctx.fillStyle="#888"; // grey background
+  ctx.fillRect(120, 50, 100, 50);
+  ctx.fillStyle="black";
+  ctx.font="16px Arial";
+  ctx.fillText("2 - Lion Shot", 125, 80);
+  // Cooldown overlay
+  let elapsedL = Date.now()-lastLionShot;
+  if(elapsedL<lionShotCooldown){
+    let h = 50*(1-(elapsedL/lionShotCooldown));
+    ctx.fillStyle="rgba(0,0,0,0.5)";
+    ctx.fillRect(120, 50+(50-h), 100, h);
+  }
+}
+
+function gameLoop(){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+
+  if(gameState==="playing"){
+    let speed=5;
+
+    // Player movement
+    if(keys['w']) player.y-=speed;
+    if(keys['s']) player.y+=speed;
+    if(keys['a']) player.x-=speed;
+    if(keys['d']) player.x+=speed;
+    player.x=Math.max(0,Math.min(canvas.width-player.w, player.x));
+    player.y=Math.max(0,Math.min(canvas.height-player.h, player.y));
+
+    // Ball follows player if not moving
+    if(player.hasBall && !ball.moving){
+      ball.x=player.x+player.w/2-ball.size/2;
+      ball.y=player.y+player.h/2-ball.size/2;
+    }
+
+    // Elastico (1)
+    if(keys['1'] && Date.now()-lastElastico>=elasticoCooldown){
+      player.state='dribble';
+      bots.forEach(bot=>{
+        if(coll(player,bot)){
+          bot.stunned=true;
+          bot.stunTime=Date.now();
+        }
+      });
+      lastElastico = Date.now();
+    }
+
+    // Dribble move (Q)
+    if(keys['q']){
+      player.state='dribble';
+      bots.forEach(bot=>{
+        if(coll(player,bot) && !bot.stunned){
+          bot.stunned=true;
+          bot.stunTime=Date.now();
+        }
+      });
+    }
+
+    // Update ball if moving
+    if(ball.moving){
+      ball.x+=ball.dx;
+      ball.y+=ball.dy;
+      if(ball.x>canvas.width){
+        ball.moving=false;
+        score++;
+        resetAfterGoal();
+      }
+    }
+
+    // Draw ball
+    ctx.fillStyle="white";
+    ctx.fillRect(ball.x, ball.y, ball.size, ball.size);
+
+    // Draw player
+    if(player.state==='dribble') ctx.fillStyle="cyan";
+    else if(player.state==='shoot') ctx.fillStyle="orange";
+    else ctx.fillStyle=player.color;
+    ctx.fillRect(player.x, player.y, player.w, player.h);
+
+    // Update and draw bots
+    bots.forEach(bot=>{
+      if(bot.stunned) ctx.fillStyle="yellow"; else ctx.fillStyle=bot.color;
+      ctx.fillRect(bot.x, bot.y, bot.w, bot.h);
+
+      // Bot AI
+      if(!bot.stunned){
+        if(player.x>bot.x) bot.x+=botSpeed;
+        if(player.x<bot.x) bot.x-=botSpeed;
+        if(player.y>bot.y) bot.y+=botSpeed;
+        if(player.y<bot.y) bot.y-=botSpeed;
+      } else if(Date.now()-bot.stunTime>2000) bot.stunned=false;
+
+      // Game over
+      if(coll(player,bot) && player.hasBall){
+        gameState="gameover";
+        document.getElementById('gameOverMenu').style.display='block';
+      }
+    });
+
+    // Goalkeeper AI
+    ctx.fillStyle="black";
+    ctx.fillRect(goalkeeper.x, goalkeeper.y, goalkeeper.w, goalkeeper.h);
+    if(ball.y>goalkeeper.y+goalkeeper.h/2) goalkeeper.y+=goalkeeper.speed;
+    if(ball.y<goalkeeper.y+goalkeeper.h/2) goalkeeper.y-=goalkeeper.speed;
+
+    // Draw score
+    ctx.fillStyle="white";
+    ctx.font="24px Arial";
+    ctx.fillText("Score: "+score, 10, 30);
+
+    // Draw move UI
+    drawMoveUI();
+  }
+
+  requestAnimationFrame(gameLoop);
+}
+
+gameLoop();
+</script>
+</body>
+</html>
